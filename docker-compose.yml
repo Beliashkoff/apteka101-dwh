@@ -1,0 +1,101 @@
+name: apteka101
+
+x-postgres: &postgres
+  image: postgres:18
+  environment:
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    PGDATA: /var/lib/postgresql/18/docker
+  command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U postgres"]
+    interval: 3s
+    timeout: 3s
+    retries: 60
+
+services:
+  pg-master:
+    <<: *postgres
+    container_name: apteka-pg-master
+    ports: ["5432:5432"]
+    volumes:
+      - master_data:/var/lib/postgresql
+      - ./config/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./config/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./config/postgres/initdb:/docker-entrypoint-initdb.d:ro
+
+  pg-replica-init:
+    image: postgres:18
+    container_name: apteka-pg-replica-init
+    user: postgres
+    depends_on:
+      pg-master:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: replicator
+    volumes:
+      - replica_data:/var/lib/postgresql
+    entrypoint: ["bash", "-euc"]
+    command:
+      - |
+        TARGET=/var/lib/postgresql/18/docker
+        if [ -s "$$TARGET/PG_VERSION" ]; then
+          echo "replica data directory already initialised, skipping pg_basebackup"
+          exit 0
+        fi
+        pg_basebackup -h pg-master -p 5432 -U replicator \
+                      -D "$$TARGET" -S replica_1 \
+                      -X stream -Fp -R -P -v
+    restart: "no"
+
+  pg-replica:
+    <<: *postgres
+    container_name: apteka-pg-replica
+    ports: ["5433:5432"]
+    depends_on:
+      pg-replica-init:
+        condition: service_completed_successfully
+    volumes:
+      - replica_data:/var/lib/postgresql
+      - ./config/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./config/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+
+  migrate:
+    image: postgres:18
+    container_name: apteka-migrate
+    depends_on:
+      pg-master:
+        condition: service_healthy
+    environment:
+      PGHOST: pg-master
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      MIGRATIONS_DIR: /migrations
+    volumes:
+      - ./migrations:/migrations:ro
+      - ./scripts/migrate.sh:/usr/local/bin/migrate.sh:ro
+    entrypoint: ["bash", "/usr/local/bin/migrate.sh"]
+    restart: "no"
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.25.2-p0
+    container_name: apteka-pgbouncer
+    depends_on:
+      pg-master:
+        condition: service_healthy
+    volumes:
+      - ./config/pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini
+      - ./config/pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt
+    ports: ["6432:6432"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=postgres psql -h 127.0.0.1 -p 6432 -U postgres -d pgbouncer -tAc 'SHOW VERSION;' >/dev/null"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+volumes:
+  master_data:
+  replica_data:

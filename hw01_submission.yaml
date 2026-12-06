@@ -1,0 +1,65 @@
+team:
+  members:
+    - "Зуев Аким Иванович"
+  github_logins:
+    - "Beliashkoff"
+  solo: true
+
+entrypoint:
+  up: "docker compose up -d"
+  wait_ready: "./scripts/wait_ready.sh"
+  seed: "./scripts/seed.sh --seed 42"
+  seed_delta: "./scripts/seed.sh --seed 777 --receipts 500"
+  down: "docker compose down -v"
+
+connections:
+  master:
+    crm:     "postgresql://checker:checker@localhost:6432/crm_service_db"
+    catalog: "postgresql://checker:checker@localhost:6432/catalog_service_db"
+    pos:     "postgresql://checker:checker@localhost:6432/pos_service_db"
+    wms:     "postgresql://checker:checker@localhost:6432/wms_service_db"
+  replica:
+    crm:     "postgresql://checker:checker@localhost:5433/crm_service_db"
+    catalog: "postgresql://checker:checker@localhost:5433/catalog_service_db"
+    pos:     "postgresql://checker:checker@localhost:5433/pos_service_db"
+    wms:     "postgresql://checker:checker@localhost:5433/wms_service_db"
+  admin:
+    crm:     "postgresql://postgres:postgres@localhost:5432/crm_service_db"
+    catalog: "postgresql://postgres:postgres@localhost:5432/catalog_service_db"
+    pos:     "postgresql://postgres:postgres@localhost:5432/pos_service_db"
+    wms:     "postgresql://postgres:postgres@localhost:5432/wms_service_db"
+  writer:
+    crm:     "postgresql://app:app@localhost:6432/crm_service_db"
+    catalog: "postgresql://app:app@localhost:6432/catalog_service_db"
+    pos:     "postgresql://app:app@localhost:6432/pos_service_db"
+    wms:     "postgresql://app:app@localhost:6432/wms_service_db"
+
+invariants:
+  I1:  {service: catalog, file: "tests/invariants/I1_bk_unique.sql",           expect_sqlstate: "23505"}
+  I2:  {service: catalog, file: "tests/invariants/I2_bk_immutable.sql",        expect_sqlstate: "DWI02"}
+  I3:  {service: pos,     file: "tests/invariants/I3_receipt_total.sql",       expect_sqlstate: "DWI03"}
+  I4:  {service: pos,     file: "tests/invariants/I4_line_math.sql",           expect_sqlstate: "23514", condition: "quantity > 0"}
+  I5:  {service: catalog, file: "tests/invariants/I5_price_overlap.sql",       expect_sqlstate: "23P01"}
+  I6:  {service: catalog, file: "tests/invariants/I6_single_current.sql",      expect_sqlstate: "23505"}
+  I7:  {service: wms,     file: "tests/invariants/I7_stock_negative.sql",      expect_sqlstate: "23514"}
+  I8:  {service: pos,     file: "tests/invariants/I8_sell_expired.sql",        expect_sqlstate: "DWI08"}
+  I9:  {service: wms,     file: "tests/invariants/I9_receive_expired.sql",     expect_sqlstate: "23514"}
+  I10: {service: pos,     file: "tests/invariants/I10_rx_no_prescription.sql", expect_sqlstate: "DWI10"}
+  I11: {service: pos,     file: "tests/invariants/I11_refund_excess.sql",      expect_sqlstate: "DWI11"}
+  I12: {service: pos,     file: "tests/invariants/I12_payment_total.sql",      expect_sqlstate: "DWI12"}
+
+positive_tests:
+  P1: {service: catalog, file: "tests/invariants/P1_updated_at.sql"}
+  P2: {service: crm,     file: "tests/invariants/P2_soft_delete.sql"}
+
+ha:
+  mode: "replica"
+  pooler_dsn: "postgresql://checker:checker@localhost:6432/pos_service_db"
+  journal: "docs/failover_journal.md"
+
+docs:
+  readme: "README.md"
+  erd: "docs/erd/"
+  adr: "docs/adr/"
+  dwh_mapping: "docs/dwh_mapping.md"
+  sources_log: "docs/sources.md"

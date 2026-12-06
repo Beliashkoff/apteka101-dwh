@@ -1,0 +1,16 @@
+out/
+*.log
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+pgdata/
+data/
+*.dump
+*.tar
+*.gz
+*.zip
+.DS_Store
+.idea/
+.vscode/
